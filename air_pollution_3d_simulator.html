@@ -1,0 +1,537 @@
+
+<h2 class="sr-only">Interactive 3D Air Pollution Simulator — explore pollutant dispersion from industrial, traffic, and domestic sources under different atmospheric conditions</h2>
+
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { overflow: hidden; }
+#container { position: relative; width: 100%; height: 620px; background: linear-gradient(180deg, #0a0f1e 0%, #1a2540 40%, #2d3a5c 100%); border-radius: var(--border-radius-lg); overflow: hidden; }
+#canvas3d { width: 100%; height: 100%; display: block; }
+#ui-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; pointer-events: none; }
+#controls-panel { position: absolute; top: 12px; right: 12px; width: 200px; background: rgba(10,15,30,0.88); border: 0.5px solid rgba(255,255,255,0.15); border-radius: var(--border-radius-lg); padding: 14px; pointer-events: all; }
+#controls-panel h3 { color: #c8d8ff; font-size: 13px; font-weight: 500; margin-bottom: 10px; letter-spacing: 0.04em; text-transform: uppercase; }
+.ctrl-group { margin-bottom: 12px; }
+.ctrl-label { display: flex; justify-content: space-between; color: #8fa5cc; font-size: 11px; margin-bottom: 4px; }
+.ctrl-val { color: #c8d8ff; font-weight: 500; }
+input[type=range] { width: 100%; height: 3px; cursor: pointer; accent-color: #4a9eff; }
+.btn-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.src-btn { flex: 1; padding: 5px 4px; font-size: 10px; border-radius: 6px; border: 0.5px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.05); color: #adc0e0; cursor: pointer; transition: all .2s; white-space: nowrap; }
+.src-btn:hover { background: rgba(74,158,255,0.2); border-color: #4a9eff; color: #c8d8ff; }
+.src-btn.active { background: rgba(74,158,255,0.3); border-color: #4a9eff; color: #fff; }
+#info-panel { position: absolute; top: 12px; left: 12px; background: rgba(10,15,30,0.88); border: 0.5px solid rgba(255,255,255,0.15); border-radius: var(--border-radius-lg); padding: 14px; pointer-events: all; max-width: 190px; }
+#info-panel h2 { color: #c8d8ff; font-size: 13px; font-weight: 500; margin-bottom: 10px; }
+.aqi-badge { display: inline-block; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 500; margin-bottom: 8px; }
+.stat-row { display: flex; justify-content: space-between; color: #7a90b0; font-size: 11px; margin-bottom: 4px; }
+.stat-val { color: #c8d8ff; font-weight: 500; }
+#legend { position: absolute; bottom: 14px; left: 12px; background: rgba(10,15,30,0.82); border: 0.5px solid rgba(255,255,255,0.12); border-radius: var(--border-radius-md); padding: 10px 12px; pointer-events: none; }
+#legend h4 { color: #8fa5cc; font-size: 10px; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em; }
+.leg-item { display: flex; align-items: center; gap: 6px; font-size: 10px; color: #8fa5cc; margin-bottom: 3px; }
+.leg-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+#help-tip { position: absolute; bottom: 14px; right: 12px; color: rgba(140,160,200,0.6); font-size: 10px; pointer-events: none; text-align: right; }
+select { width: 100%; padding: 4px 6px; font-size: 11px; background: rgba(255,255,255,0.07); border: 0.5px solid rgba(255,255,255,0.2); border-radius: 6px; color: #c8d8ff; cursor: pointer; }
+select option { background: #1a2540; }
+</style>
+
+<div id="container">
+  <canvas id="canvas3d"></canvas>
+  <div id="ui-overlay">
+    <div id="info-panel">
+      <h2>Air Quality Index</h2>
+      <div id="aqi-badge" class="aqi-badge" style="background:rgba(90,220,90,0.2);color:#5adc5a;">Good — AQI 42</div>
+      <div class="stat-row"><span>PM2.5</span><span class="stat-val" id="pm25">12 µg/m³</span></div>
+      <div class="stat-row"><span>PM10</span><span class="stat-val" id="pm10">24 µg/m³</span></div>
+      <div class="stat-row"><span>NO₂</span><span class="stat-val" id="no2">18 ppb</span></div>
+      <div class="stat-row"><span>SO₂</span><span class="stat-val" id="so2">4 ppb</span></div>
+      <div class="stat-row"><span>CO</span><span class="stat-val" id="co">0.6 ppm</span></div>
+      <div class="stat-row" style="margin-top:6px;"><span>Wind</span><span class="stat-val" id="wind-display">W 3.2 m/s</span></div>
+    </div>
+
+    <div id="controls-panel">
+      <h3>Simulation Controls</h3>
+      <div class="ctrl-group">
+        <div class="ctrl-label"><span>Source Type</span></div>
+        <div class="btn-row">
+          <button class="src-btn active" data-src="industrial" onclick="setSource('industrial')">🏭 Industry</button>
+          <button class="src-btn" data-src="traffic" onclick="setSource('traffic')">🚗 Traffic</button>
+          <button class="src-btn" data-src="biomass" onclick="setSource('biomass')">🔥 Biomass</button>
+        </div>
+      </div>
+      <div class="ctrl-group">
+        <div class="ctrl-label"><span>Emission Rate</span><span class="ctrl-val" id="emr-val">Medium</span></div>
+        <input type="range" min="1" max="5" value="3" id="emr-slider" oninput="setEmission(this.value)">
+      </div>
+      <div class="ctrl-group">
+        <div class="ctrl-label"><span>Wind Speed</span><span class="ctrl-val" id="ws-val">3.2 m/s</span></div>
+        <input type="range" min="0" max="15" value="3.2" step="0.1" id="ws-slider" oninput="setWind(this.value)">
+      </div>
+      <div class="ctrl-group">
+        <div class="ctrl-label"><span>Wind Direction</span><span class="ctrl-val" id="wd-val">West</span></div>
+        <input type="range" min="0" max="360" value="90" id="wd-slider" oninput="setWindDir(this.value)">
+      </div>
+      <div class="ctrl-group">
+        <div class="ctrl-label"><span>Mixing Height</span><span class="ctrl-val" id="mh-val">800 m</span></div>
+        <input type="range" min="100" max="2000" value="800" step="50" id="mh-slider" oninput="setMixing(this.value)">
+      </div>
+      <div class="ctrl-group">
+        <div class="ctrl-label"><span>Stability Class</span></div>
+        <select id="stab-select" onchange="setStability(this.value)">
+          <option value="A">A — Very unstable (sunny)</option>
+          <option value="B">B — Unstable</option>
+          <option value="C" selected>C — Slightly unstable</option>
+          <option value="D">D — Neutral</option>
+          <option value="E">E — Slightly stable</option>
+          <option value="F">F — Stable (night)</option>
+        </select>
+      </div>
+      <div class="ctrl-group">
+        <div class="ctrl-label"><span>Particle Size</span><span class="ctrl-val" id="ps-val">PM2.5</span></div>
+        <div class="btn-row">
+          <button class="src-btn active" data-ps="fine" onclick="setParticle('fine')">PM2.5</button>
+          <button class="src-btn" data-ps="coarse" onclick="setParticle('coarse')">PM10</button>
+          <button class="src-btn" data-ps="gas" onclick="setParticle('gas')">Gas</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="legend">
+      <h4>Concentration</h4>
+      <div class="leg-item"><div class="leg-dot" style="background:#4ade80"></div><span>Low</span></div>
+      <div class="leg-item"><div class="leg-dot" style="background:#facc15"></div><span>Moderate</span></div>
+      <div class="leg-item"><div class="leg-dot" style="background:#f97316"></div><span>High</span></div>
+      <div class="leg-item"><div class="leg-dot" style="background:#ef4444"></div><span>Very High</span></div>
+      <div class="leg-item"><div class="leg-dot" style="background:#7c3aed"></div><span>Hazardous</span></div>
+    </div>
+
+    <div id="help-tip">Drag to rotate · Scroll to zoom</div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const canvas = document.getElementById('canvas3d');
+const container = document.getElementById('container');
+
+// Scene setup
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(container.clientWidth, container.clientHeight);
+renderer.shadowMap.enabled = true;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x0a0f1e, 40, 120);
+
+const camera = new THREE.PerspectiveCamera(55, container.clientWidth / container.clientHeight, 0.1, 200);
+camera.position.set(-20, 18, 28);
+camera.lookAt(0, 2, 0);
+
+// Lighting
+const ambientLight = new THREE.AmbientLight(0x304060, 0.8);
+scene.add(ambientLight);
+const sunLight = new THREE.DirectionalLight(0xffeedd, 0.6);
+sunLight.position.set(20, 30, 10);
+sunLight.castShadow = true;
+scene.add(sunLight);
+const skyLight = new THREE.HemisphereLight(0x2255aa, 0x112233, 0.4);
+scene.add(skyLight);
+
+// Ground plane
+const groundGeo = new THREE.PlaneGeometry(80, 80, 20, 20);
+const groundMat = new THREE.MeshLambertMaterial({ color: 0x1a2a18 });
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// Grid
+const gridHelper = new THREE.GridHelper(80, 20, 0x223344, 0x1a2535);
+scene.add(gridHelper);
+
+// Buildings (city block)
+function makeBuilding(x, z, w, d, h, color) {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const mat = new THREE.MeshLambertMaterial({ color });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, h/2, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return mesh;
+}
+
+const buildingDefs = [
+  [-8, -6, 3.5, 3, 8, 0x253550], [-4, -8, 2.5, 2.5, 5, 0x2a3d5a],
+  [2, -7, 4, 3.5, 10, 0x1e2f48], [7, -5, 3, 3, 7, 0x243450],
+  [10, -8, 2.5, 2, 6, 0x2a3d5a], [-10, -3, 3, 2.5, 9, 0x1e3048],
+  [-6, 5, 3.5, 3, 4, 0x253040], [8, 3, 3, 2.5, 6, 0x243050],
+  [3, 6, 2.5, 2, 3, 0x2a3860], [12, 2, 2, 2, 4, 0x1e3048],
+  [-12, 4, 2, 2.5, 5, 0x243050], [5, -2, 2, 2, 3, 0x2a4060],
+];
+buildingDefs.forEach(b => makeBuilding(...b));
+
+// Roads
+function makeRoad(x, z, w, l, rot) {
+  const geo = new THREE.PlaneGeometry(w, l);
+  const mat = new THREE.MeshLambertMaterial({ color: 0x111820 });
+  const m = new THREE.Mesh(geo, mat);
+  m.rotation.x = -Math.PI / 2;
+  m.rotation.z = rot || 0;
+  m.position.set(x, 0.01, z);
+  scene.add(m);
+}
+makeRoad(0, -1, 2.5, 50); makeRoad(-1, 0, 50, 2.5);
+
+// Industrial chimney (source)
+const chimneyGeo = new THREE.CylinderGeometry(0.4, 0.6, 12, 12);
+const chimneyMat = new THREE.MeshLambertMaterial({ color: 0x3a3030 });
+const chimney = new THREE.Mesh(chimneyGeo, chimneyMat);
+chimney.position.set(-15, 6, -2);
+chimney.castShadow = true;
+scene.add(chimney);
+
+// Factory base
+const factoryGeo = new THREE.BoxGeometry(6, 4, 5);
+const factoryMat = new THREE.MeshLambertMaterial({ color: 0x2a2020 });
+const factory = new THREE.Mesh(factoryGeo, factoryMat);
+factory.position.set(-15, 2, -2);
+factory.castShadow = true;
+scene.add(factory);
+
+// Roof detail
+const roofGeo = new THREE.BoxGeometry(6, 1, 5);
+const roofMat = new THREE.MeshLambertMaterial({ color: 0x1a1818 });
+const roof = new THREE.Mesh(roofGeo, roofMat);
+roof.position.set(-15, 4.5, -2);
+scene.add(roof);
+
+// --- Particle System ---
+const MAX_PARTICLES = 2000;
+const positions = new Float32Array(MAX_PARTICLES * 3);
+const colors = new Float32Array(MAX_PARTICLES * 3);
+const sizes = new Float32Array(MAX_PARTICLES);
+const velocities = [];
+const ages = [];
+const maxAges = [];
+
+for (let i = 0; i < MAX_PARTICLES; i++) {
+  positions[i*3] = 0; positions[i*3+1] = -100; positions[i*3+2] = 0;
+  colors[i*3] = 0; colors[i*3+1] = 1; colors[i*3+2] = 0;
+  sizes[i] = 0;
+  velocities.push(new THREE.Vector3());
+  ages.push(0);
+  maxAges.push(60 + Math.random() * 80);
+}
+
+const particleGeo = new THREE.BufferGeometry();
+particleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+particleGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+particleGeo.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+
+const particleMat = new THREE.PointsMaterial({
+  size: 0.35, vertexColors: true, transparent: true,
+  opacity: 0.82, sizeAttenuation: true, depthWrite: false,
+  blending: THREE.AdditiveBlending
+});
+
+const particles = new THREE.Points(particleGeo, particleMat);
+scene.add(particles);
+
+// Simulation state
+let simState = {
+  source: 'industrial',
+  emission: 3,
+  windSpeed: 3.2,
+  windDir: 90,
+  mixingHeight: 800,
+  stability: 'C',
+  particleType: 'fine',
+  time: 0,
+  spawnTimer: 0
+};
+
+let activeCount = 0;
+
+function getWindVector() {
+  const rad = simState.windDir * Math.PI / 180;
+  return new THREE.Vector3(Math.cos(rad), 0, Math.sin(rad));
+}
+
+function getSourcePos() {
+  if (simState.source === 'industrial') return new THREE.Vector3(-15, 12.2, -2);
+  if (simState.source === 'traffic') return new THREE.Vector3(0, 0.5, -1);
+  return new THREE.Vector3(-8, 1.5, 6);
+}
+
+function getSpawnVariance() {
+  if (simState.source === 'industrial') return {x: 0.3, y: 0.2, z: 0.3};
+  if (simState.source === 'traffic') return {x: 3, y: 0, z: 2};
+  return {x: 1, y: 0.2, z: 1};
+}
+
+function getColor(age, maxAge, concentration) {
+  const t = Math.min(concentration, 1);
+  const r = new THREE.Color();
+  if (t < 0.25) r.setRGB(0.29, 0.87, 0.5);
+  else if (t < 0.5) r.setRGB(0.98, 0.8, 0.08);
+  else if (t < 0.75) r.setRGB(0.98, 0.45, 0.09);
+  else if (t < 0.9) r.setRGB(0.94, 0.27, 0.27);
+  else r.setRGB(0.49, 0.23, 0.93);
+  return r;
+}
+
+function getStabilitySpread() {
+  const spreads = {A: 2.2, B: 1.8, C: 1.4, D: 1.0, E: 0.7, F: 0.4};
+  return spreads[simState.stability] || 1.0;
+}
+
+function spawnParticle(idx) {
+  const src = getSourcePos();
+  const variance = getSpawnVariance();
+  positions[idx*3] = src.x + (Math.random()-0.5)*variance.x;
+  positions[idx*3+1] = src.y + Math.random()*variance.y*0.5;
+  positions[idx*3+2] = src.z + (Math.random()-0.5)*variance.z;
+
+  const wind = getWindVector();
+  const speed = simState.windSpeed * 0.018;
+  const spread = getStabilitySpread();
+  const vx = wind.x * speed + (Math.random()-0.5) * 0.04 * spread;
+  const vz = wind.z * speed + (Math.random()-0.5) * 0.04 * spread;
+  const vy = (simState.source === 'industrial' ? 0.05 + Math.random()*0.04 : 0.005 + Math.random()*0.01);
+  velocities[idx].set(vx, vy, vz);
+
+  ages[idx] = 0;
+  const baseLife = {A: 90, B: 100, C: 110, D: 120, E: 140, F: 180}[simState.stability] || 110;
+  maxAges[idx] = baseLife + Math.random() * 60;
+
+  sizes[idx] = simState.particleType === 'fine' ? 0.25 + Math.random()*0.2
+              : simState.particleType === 'coarse' ? 0.45 + Math.random()*0.3
+              : 0.18 + Math.random()*0.15;
+}
+
+function getSpawnRate() {
+  return Math.floor(simState.emission * 4);
+}
+
+// Orbit controls (manual)
+let isDragging = false, lastMouse = {x:0, y:0};
+let theta = -0.7, phi = 0.55, radius = 38;
+canvas.addEventListener('mousedown', e => { isDragging = true; lastMouse = {x: e.clientX, y: e.clientY}; });
+canvas.addEventListener('touchstart', e => { isDragging = true; lastMouse = {x: e.touches[0].clientX, y: e.touches[0].clientY}; });
+window.addEventListener('mouseup', () => isDragging = false);
+window.addEventListener('touchend', () => isDragging = false);
+window.addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  theta -= (e.clientX - lastMouse.x) * 0.008;
+  phi = Math.max(0.15, Math.min(1.3, phi - (e.clientY - lastMouse.y) * 0.006));
+  lastMouse = {x: e.clientX, y: e.clientY};
+});
+window.addEventListener('touchmove', e => {
+  if (!isDragging) return;
+  theta -= (e.touches[0].clientX - lastMouse.x) * 0.01;
+  phi = Math.max(0.15, Math.min(1.3, phi - (e.touches[0].clientY - lastMouse.y) * 0.008));
+  lastMouse = {x: e.touches[0].clientX, y: e.touches[0].clientY};
+});
+canvas.addEventListener('wheel', e => { radius = Math.max(12, Math.min(60, radius + e.deltaY * 0.04)); e.preventDefault(); }, {passive: false});
+
+function updateCamera() {
+  camera.position.x = radius * Math.sin(theta) * Math.cos(phi);
+  camera.position.y = radius * Math.sin(phi);
+  camera.position.z = radius * Math.cos(theta) * Math.cos(phi);
+  camera.lookAt(0, 4, 0);
+}
+
+// Biomass fire source visual
+const fireGeo = new THREE.ConeGeometry(1.2, 2.5, 8);
+const fireMat = new THREE.MeshLambertMaterial({ color: 0xff4400, transparent: true, opacity: 0.7 });
+const fireMesh = new THREE.Mesh(fireGeo, fireMat);
+fireMesh.position.set(-8, 1.25, 6);
+fireMesh.visible = false;
+scene.add(fireMesh);
+
+// Traffic cars (simple boxes)
+const carMat = new THREE.MeshLambertMaterial({ color: 0xaa3300 });
+const car1 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.8, 0.8), carMat);
+car1.position.set(0, 0.4, -2); scene.add(car1);
+const carMat2 = new THREE.MeshLambertMaterial({ color: 0x2255aa });
+const car2 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.8, 0.8), carMat2);
+car2.position.set(-3, 0.4, 0); car2.rotation.y = Math.PI/2; scene.add(car2);
+
+// Mixing height visual (translucent plane)
+const mixPlaneGeo = new THREE.PlaneGeometry(80, 80);
+const mixPlaneMat = new THREE.MeshLambertMaterial({ color: 0x4488ff, transparent: true, opacity: 0.05, side: THREE.DoubleSide });
+const mixPlane = new THREE.Mesh(mixPlaneGeo, mixPlaneMat);
+mixPlane.rotation.x = -Math.PI/2;
+mixPlane.position.y = 8; // scaled
+scene.add(mixPlane);
+
+// AQI update
+let totalConcentration = 0;
+function updateAQI() {
+  const base = simState.emission;
+  const windFactor = Math.max(0.2, 1 - simState.windSpeed * 0.05);
+  const stabFactor = {A:0.5,B:0.7,C:1,D:1.3,E:1.7,F:2.2}[simState.stability] || 1;
+  const srcFactor = {industrial:1.4, traffic:1.0, biomass:1.2}[simState.source] || 1;
+  const conc = base * windFactor * stabFactor * srcFactor;
+
+  const aqi = Math.round(20 + conc * 28);
+  const pm25 = Math.round(5 + conc * 15);
+  const pm10 = Math.round(pm25 * 2.1);
+  const no2 = Math.round(8 + conc * 22);
+  const so2 = Math.round(1 + conc * 7);
+  const co = (0.2 + conc * 0.9).toFixed(1);
+
+  document.getElementById('pm25').textContent = pm25 + ' µg/m³';
+  document.getElementById('pm10').textContent = pm10 + ' µg/m³';
+  document.getElementById('no2').textContent = no2 + ' ppb';
+  document.getElementById('so2').textContent = so2 + ' ppb';
+  document.getElementById('co').textContent = co + ' ppm';
+
+  const badge = document.getElementById('aqi-badge');
+  if (aqi < 50) { badge.textContent = `Good — AQI ${aqi}`; badge.style.cssText = 'background:rgba(90,220,90,0.2);color:#5adc5a'; }
+  else if (aqi < 100) { badge.textContent = `Moderate — AQI ${aqi}`; badge.style.cssText = 'background:rgba(250,204,21,0.2);color:#facc15'; }
+  else if (aqi < 150) { badge.textContent = `Unhealthy — AQI ${aqi}`; badge.style.cssText = 'background:rgba(249,115,22,0.2);color:#f97316'; }
+  else if (aqi < 200) { badge.textContent = `Very Unhealthy — AQI ${aqi}`; badge.style.cssText = 'background:rgba(239,68,68,0.2);color:#ef4444'; }
+  else { badge.textContent = `Hazardous — AQI ${aqi}`; badge.style.cssText = 'background:rgba(124,58,237,0.2);color:#a78bfa'; }
+
+  const dirs = ['N','NE','E','SE','S','SW','W','NW'];
+  const dirName = dirs[Math.round(simState.windDir / 45) % 8];
+  document.getElementById('wind-display').textContent = `${dirName} ${simState.windSpeed.toFixed(1)} m/s`;
+}
+
+// Main animation loop
+function animate() {
+  requestAnimationFrame(animate);
+  simState.time++;
+
+  // Spawn particles
+  simState.spawnTimer += getSpawnRate();
+  while (simState.spawnTimer >= 10 && activeCount < MAX_PARTICLES) {
+    spawnParticle(activeCount % MAX_PARTICLES);
+    activeCount++;
+    simState.spawnTimer -= 10;
+  }
+
+  const mixHeightScaled = (simState.mixingHeight / 200);
+  mixPlane.position.y = mixHeightScaled;
+
+  // Update particles
+  const wind = getWindVector();
+  const windForce = simState.windSpeed * 0.012;
+  const spread = getStabilitySpread();
+
+  for (let i = 0; i < Math.min(activeCount, MAX_PARTICLES); i++) {
+    ages[i]++;
+    const ax = ages[i] / maxAges[i];
+    if (ax > 1) { spawnParticle(i); continue; }
+
+    // Apply wind
+    velocities[i].x += wind.x * windForce * 0.12;
+    velocities[i].z += wind.z * windForce * 0.12;
+    // Turbulence
+    velocities[i].x += (Math.random()-0.5) * 0.008 * spread;
+    velocities[i].y += (Math.random()-0.5) * 0.006 * spread;
+    velocities[i].z += (Math.random()-0.5) * 0.008 * spread;
+    // Damping
+    velocities[i].multiplyScalar(0.985);
+    // Gravity for coarse
+    if (simState.particleType === 'coarse') velocities[i].y -= 0.002;
+    // Capping at mixing height
+    if (positions[i*3+1] > mixHeightScaled) velocities[i].y = Math.min(velocities[i].y, -0.01);
+    // Ground bounce
+    if (positions[i*3+1] < 0.05) { positions[i*3+1] = 0.05; velocities[i].y = Math.abs(velocities[i].y) * 0.1; }
+
+    positions[i*3] += velocities[i].x;
+    positions[i*3+1] += velocities[i].y;
+    positions[i*3+2] += velocities[i].z;
+
+    // Color by concentration proxy (inverse age + distance from source)
+    const src = getSourcePos();
+    const dx = positions[i*3] - src.x, dz = positions[i*3+2] - src.z;
+    const dist = Math.sqrt(dx*dx + dz*dz);
+    const concentration = Math.max(0, 1 - ax * 0.6) * Math.max(0, 1 - dist * 0.03);
+    const c = getColor(ages[i], maxAges[i], concentration);
+    colors[i*3] = c.r; colors[i*3+1] = c.g; colors[i*3+2] = c.b;
+
+    // Fade out
+    const fadeFactor = Math.max(0, 1 - ax * 0.8);
+    sizes[i] = (simState.particleType === 'fine' ? 0.28 : simState.particleType === 'coarse' ? 0.5 : 0.2) * fadeFactor * (1 + Math.sin(simState.time * 0.05 + i) * 0.1);
+  }
+
+  particleGeo.attributes.position.needsUpdate = true;
+  particleGeo.attributes.color.needsUpdate = true;
+  particleGeo.attributes.size.needsUpdate = true;
+
+  // Source visuals
+  chimney.visible = simState.source === 'industrial';
+  factory.visible = simState.source === 'industrial';
+  roof.visible = simState.source === 'industrial';
+  fireMesh.visible = simState.source === 'biomass';
+  if (simState.source === 'biomass') {
+    fireMesh.scale.y = 1 + Math.sin(simState.time * 0.15) * 0.12;
+    fireMat.opacity = 0.6 + Math.sin(simState.time * 0.2) * 0.1;
+  }
+  car1.visible = simState.source === 'traffic';
+  car2.visible = simState.source === 'traffic';
+
+  // AQI update every 40 frames
+  if (simState.time % 40 === 0) updateAQI();
+
+  updateCamera();
+  renderer.render(scene, camera);
+}
+
+// Control handlers
+function setSource(s) {
+  simState.source = s;
+  document.querySelectorAll('[data-src]').forEach(b => b.classList.toggle('active', b.dataset.src === s));
+  activeCount = 0;
+  simState.spawnTimer = 0;
+  updateAQI();
+}
+
+function setEmission(v) {
+  simState.emission = +v;
+  const labels = ['','Very Low','Low','Medium','High','Very High'];
+  document.getElementById('emr-val').textContent = labels[v] || v;
+  updateAQI();
+}
+
+function setWind(v) {
+  simState.windSpeed = +v;
+  document.getElementById('ws-val').textContent = (+v).toFixed(1) + ' m/s';
+  updateAQI();
+}
+
+function setWindDir(v) {
+  simState.windDir = +v;
+  const dirs = ['North','NE','East','SE','South','SW','West','NW'];
+  document.getElementById('wd-val').textContent = dirs[Math.round(v/45) % 8];
+  updateAQI();
+}
+
+function setMixing(v) {
+  simState.mixingHeight = +v;
+  document.getElementById('mh-val').textContent = v + ' m';
+  updateAQI();
+}
+
+function setStability(v) {
+  simState.stability = v;
+  updateAQI();
+}
+
+function setParticle(p) {
+  simState.particleType = p;
+  document.querySelectorAll('[data-ps]').forEach(b => b.classList.toggle('active', b.dataset.ps === p));
+  const labels = {fine:'PM2.5', coarse:'PM10', gas:'Gas phase'};
+  document.getElementById('ps-val').textContent = labels[p];
+}
+
+// Resize
+window.addEventListener('resize', () => {
+  renderer.setSize(container.clientWidth, container.clientHeight);
+  camera.aspect = container.clientWidth / container.clientHeight;
+  camera.updateProjectionMatrix();
+});
+
+updateAQI();
+animate();
+</script>
